@@ -1,0 +1,25 @@
+{
+  "name": "Sim7600-lilygo-normal",
+  "version": "1.0.0",
+  "description": "Thin AT driver for SIMCOM SIM7600 series (LilyGO T-SIM7600X) - GPS/GNSS, CMUX, MQTT, TCP, LBS, telemetry. Full modem control, efficient and non-blocking.",
+  "keywords": "sim7600, simcom, gps, gnss, nmea, cmux, mqtt, 4g, lte, at-commands, lilygo, t-sim7600x",
+  "authors": [
+    {
+      "name": "MotoMami Ultimate",
+      "maintainer": true
+    }
+  ],
+  "license": "MIT",
+  "frameworks": ["espidf"],
+  "platforms": ["espressif32"],
+  "build": {
+    "srcDir": "src",
+    "includeDir": "src",
+    "flags": [
+      "-Isrc/nmea",
+      "-Isrc/port",
+      "-Isrc/utils"
+    ]
+  },
+  "headers": ["sim7600.h"]
+}

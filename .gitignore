@@ -1,0 +1,19 @@
+# PlatformIO / ESP-IDF build artifacts
+.pio/
+build/
+sdkconfig
+sdkconfig.old
+sdkconfig.renamed
+
+# Editor
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# ESP-IDF generados por el build del ejemplo
+examples/basic_gps/CMakeLists.txt
+examples/basic_gps/src/CMakeLists.txt
+examples/basic_gps/sdkconfig*
