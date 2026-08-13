@@ -40,8 +40,16 @@ int sim7600_power_on(sim7600_t *modem)
     /* 2. Keep modem awake */
     p->gpio_write(p, SIM7600_GPIO_DTR, 0);
 
-    /* 3. PWRKEY pulse (secuencia del diag que produjo NMEA en bench).
-     * Nota: el switch GPS del M2 arranca el motor al encender el modem. */
+    /* 3. Power cycle REAL: el GPS del modulo M2 arranca por switch fisico
+     * SOLO en el power-on del modem (manual pag. 370). Si el modem ya
+     * estaba encendido (p.ej. sesion previa con GPS detenido), un pulso
+     * de 500ms no lo apaga; hay que pulsar 3s para apagar y luego
+     * encender. */
+    p->gpio_write(p, SIM7600_GPIO_PWRKEY, 1);
+    p->delay_ms(p, SIM7600_POWEROFF_PULSE_MS);   /* 3000ms: apagar si encendido */
+    p->gpio_write(p, SIM7600_GPIO_PWRKEY, 0);
+    p->delay_ms(p, 3000);                        /* esperar apagado completo */
+
     p->gpio_write(p, SIM7600_GPIO_PWRKEY, 0);
     p->delay_ms(p, 100);
     p->gpio_write(p, SIM7600_GPIO_PWRKEY, 1);
@@ -58,12 +66,12 @@ int sim7600_power_on(sim7600_t *modem)
         p->uart_flush(p);
     }
 
-    for (int attempt = 0; attempt < 5; attempt++) {
+    for (int attempt = 0; attempt < 8; attempt++) {
         int rc = sim7600_at_ping(modem, 5000);
         if (rc == SIM7600_OK) {
             return SIM7600_OK;
         }
-        ESP_LOGI(SIM7600_POWER_TAG, "AT ping intento %d/5 fallo; reintentando en 5s...",
+        ESP_LOGI(SIM7600_POWER_TAG, "AT ping intento %d/8 fallo; reintentando en 5s...",
                  attempt + 1);
         p->delay_ms(p, 5000);
     }
