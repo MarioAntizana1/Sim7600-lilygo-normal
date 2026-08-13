@@ -34,6 +34,7 @@ struct sim7600 {
     const char *expect;
     bool     expect_done;
     bool     expect_any_ok;
+    bool     expect_error;   /* el modem respondio ERROR/+CME ERROR */
     char    *resp_buf;
     size_t   resp_size;
 
@@ -50,6 +51,14 @@ struct sim7600 {
     sim7600_nmea_cb_t cmux_cbs[4];
     void            *cmux_users[4];
 };
+
+/* CMUX: alimentar el parser de lineas AT con un payload del canal 0.
+ * (interno, llamado por el framer CMUX) */
+void sim7600_core_line_feed(sim7600_t *modem, const uint8_t *data, size_t len);
+
+/* CMUX: enviar payload por un canal (interno). */
+int sim7600_cmux_send(sim7600_t *modem, uint8_t channel,
+                      const uint8_t *data, size_t len);
 
 #ifdef __cplusplus
 }

@@ -23,6 +23,10 @@
 #include "sim7600_cmux.h"
 #include "sim7600_priv.h"
 
+#if defined(ESP_PLATFORM)
+#include "esp_log.h"
+#endif
+
 /* ---------------------------------------------------------------- */
 
 int sim7600_init(sim7600_t **out, sim7600_port_t *port)
@@ -79,6 +83,17 @@ int sim7600_at_send(sim7600_t *modem, const char *command)
         return SIM7600_ERR_IO;
     }
 
+    /* Con CMUX activo, los comandos AT viajan encapsulados en frames
+     * 07.10 por el canal 0 (DLCI 0 = AT channel). */
+    if (modem->cmux_enabled) {
+        size_t len = strlen(command);
+        int rc = sim7600_cmux_send(modem, 0, (const uint8_t *)command, len);
+        if (rc != SIM7600_OK) {
+            return rc;
+        }
+        return sim7600_cmux_send(modem, 0, (const uint8_t *)"\r\n", 2);
+    }
+
     size_t len = strlen(command);
     int rc = modem->port->uart_write(modem->port, (const uint8_t *)command, len);
     if (rc < 0) {
@@ -123,6 +138,13 @@ static void process_pending(sim7600_t *modem, const char *line)
         return;
     }
 
+    /* NMEA stream (10Hz) comparte el puerto AT con los comandos: las
+     * sentencias que llegan mientras se espera una respuesta NO deben
+     * corromper el buffer de respuesta ni matchear el token. */
+    if (line[0] == '$') {
+        return;
+    }
+
     if (modem->resp_buf != NULL && modem->resp_buf[0] == '\0') {
         snprintf(modem->resp_buf, modem->resp_size, "%s", line);
     }
@@ -133,11 +155,15 @@ static void process_pending(sim7600_t *modem, const char *line)
     }
 
     if (modem->expect_any_ok) {
-        if (strncmp(line, "OK", 2) == 0 ||
-            strncmp(line, "ERROR", 5) == 0 ||
-            strncmp(line, "+CME ERROR", 10) == 0 ||
-            strncmp(line, "+CMS ERROR", 10) == 0) {
+        if (strncmp(line, "OK", 2) == 0) {
             modem->expect_done = true;
+        } else if (strncmp(line, "ERROR", 5) == 0 ||
+                   strncmp(line, "+CME ERROR", 10) == 0 ||
+                   strncmp(line, "+CMS ERROR", 10) == 0) {
+            /* El modem respondio con error: marcar done y recordar el
+             * resultado para que at_cmd devuelva SIM7600_ERR_AT. */
+            modem->expect_done = true;
+            modem->expect_error = true;
         }
     }
 }
@@ -162,12 +188,6 @@ static void process_unsolicited(sim7600_t *modem, const char *line)
 
 static void pump_byte(sim7600_t *modem, uint8_t byte)
 {
-    /* If CMUX is enabled, raw bytes go to the framer, not the line buffer. */
-    if (modem->cmux_enabled) {
-        sim7600_cmux_rx_byte(modem, byte);
-        return;
-    }
-
     if (modem->line_len < sizeof(modem->line) - 1) {
         modem->line[modem->line_len++] = (char)byte;
     } else {
@@ -195,6 +215,18 @@ static void pump_byte(sim7600_t *modem, uint8_t byte)
     }
 }
 
+/* Alimenta el parser de lineas AT con datos del canal 0 CMUX
+ * (los bytes ya vienen desencapsulados del framer). */
+void sim7600_core_line_feed(sim7600_t *modem, const uint8_t *data, size_t len)
+{
+    if (modem == NULL || data == NULL) {
+        return;
+    }
+    for (size_t i = 0; i < len; i++) {
+        pump_byte(modem, data[i]);
+    }
+}
+
 void sim7600_at_pump(sim7600_t *modem)
 {
     if (modem == NULL || modem->port->uart_read == NULL) {
@@ -207,8 +239,27 @@ void sim7600_at_pump(sim7600_t *modem)
         return;
     }
 
+    /* Diagnostico: contador de bytes RX (log cada ~5s) */
+    static uint32_t rx_bytes = 0;
+    static uint64_t last_log_ms = 0;
+    rx_bytes += (uint32_t)n;
+    const uint64_t now_ms = modem->port->millis(modem->port);
+    if (now_ms - last_log_ms >= 5000) {
+        last_log_ms = now_ms;
+#if defined(ESP_PLATFORM)
+        ESP_LOGI("SIM7600_RX", "RX: %lu bytes en 5s", (unsigned long)rx_bytes);
+#else
+        (void)rx_bytes;
+#endif
+        rx_bytes = 0;
+    }
+
     for (int i = 0; i < n; i++) {
-        pump_byte(modem, buf[i]);
+        if (modem->cmux_enabled) {
+            sim7600_cmux_rx_byte(modem, buf[i]);
+        } else {
+            pump_byte(modem, buf[i]);
+        }
     }
 }
 
@@ -243,6 +294,7 @@ int sim7600_at_cmd(sim7600_t *modem, const char *command,
     modem->expect = expect;
     modem->expect_any_ok = true;
     modem->expect_done = false;
+    modem->expect_error = false;
     modem->resp_buf = resp;
     modem->resp_size = resp_size;
     if (resp != NULL && resp_size > 0) {
@@ -256,8 +308,13 @@ int sim7600_at_cmd(sim7600_t *modem, const char *command,
     }
 
     rc = wait_for_done(modem, timeout_ms);
+    bool was_error = modem->expect_error;
     modem->expect = NULL;
-    return rc;
+    modem->expect_error = false;
+    if (rc != SIM7600_OK) {
+        return rc;
+    }
+    return was_error ? SIM7600_ERR_AT : SIM7600_OK;
 }
 
 int sim7600_at_query(sim7600_t *modem, const char *command, const char *prefix,

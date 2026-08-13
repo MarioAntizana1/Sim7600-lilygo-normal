@@ -52,12 +52,20 @@ static uint8_t fcs_add(uint8_t fcs, uint8_t byte)
     return (uint8_t)(fcs + byte);
 }
 
+/* Address byte para comandos host->modem (GSM 07.10):
+ *   bit0 EA=1, bit1 C/R=1 (comando), bits 2-5 DLCI
+ *   El modem responde con C/R=0 en el mismo canal. */
+static uint8_t cmux_addr_command(uint8_t channel)
+{
+    return (uint8_t)((channel << 2) | 0x03);
+}
+
 size_t sim7600_cmux_build_frame(uint8_t channel, uint8_t control,
                                 const uint8_t *info, size_t info_len,
                                 uint8_t *out, size_t out_size)
 {
-    /* Address: EA=1, DLCI in bits 2-5 (<<2), C/R=0 (command), PF=0 */
-    uint8_t addr = (uint8_t)((channel << 2) | 0x01);
+    /* Address: EA=1, C/R=1 (comando), DLCI en bits 2-5 */
+    uint8_t addr = cmux_addr_command(channel);
     size_t need = 2 + (info_len > 127 ? 2 : 1) + 1 + info_len + 2;
     if (out == NULL || out_size < need) {
         return 0;
@@ -143,7 +151,13 @@ static void cmux_emit_frame(sim7600_t *modem, const uint8_t *data, size_t len)
         return;
     }
 
-    /* UIH data frame -> channel callback */
+    /* Canal 0 (AT): alimentar el parser de lineas del nucleo */
+    if (control == CMUX_UIH && channel == 0) {
+        sim7600_core_line_feed(modem, info, info_len);
+        return;
+    }
+
+    /* UIH data frame -> channel callback (NMEA en canales 1-3) */
     if (control == CMUX_UIH && channel > 0 && channel < 4) {
         char *text = (char *)info;
         /* NMEA sentences are ASCII; ensure NUL termination. */
@@ -262,4 +276,80 @@ int sim7600_cmux_disable(sim7600_t *modem)
     modem->cmux_enabled = false;
     modem->cmux_handshake_done = false;
     return SIM7600_OK;
+}
+
+/* ----------------------------------------------------------------
+ * Envio de frames (payload por canal)
+ * ---------------------------------------------------------------- */
+
+static size_t cmux_frame_info(uint8_t channel, uint8_t control,
+                              const uint8_t *info, size_t info_len,
+                              uint8_t *out, size_t out_size)
+{
+    uint8_t addr = cmux_addr_command(channel);
+    size_t need = 1 + 1 + (info_len > 127 ? 2 : 1) + info_len + 1 + 2;
+    if (out == NULL || out_size < need) {
+        return 0;
+    }
+
+    size_t pos = 0;
+    uint32_t sum = 0;
+
+    out[pos++] = CMUX_FLAG;
+
+    /* Escape del address/control/length si coinciden con flag/escape */
+    static uint8_t raw[2 + 1024];
+    if (info_len > sizeof(raw) - 4) {
+        return 0;
+    }
+    raw[0] = addr;
+    raw[1] = control;
+    if (info_len <= 127) {
+        raw[2] = (uint8_t)(info_len | 0x01);
+    } else {
+        raw[2] = (uint8_t)(info_len & 0x7F);
+        raw[3] = (uint8_t)((info_len >> 7) | 0x01);
+    }
+    memcpy(&raw[info_len <= 127 ? 3 : 4], info, info_len);
+
+    size_t raw_len = (info_len <= 127 ? 3 : 4) + info_len;
+    for (size_t i = 0; i < raw_len; i++) {
+        sum += raw[i];
+        if (raw[i] == CMUX_FLAG || raw[i] == CMUX_ESCAPE) {
+            out[pos++] = CMUX_ESCAPE;
+            out[pos++] = (uint8_t)(raw[i] ^ CMUX_ESCAPE_XOR);
+        } else {
+            out[pos++] = raw[i];
+        }
+    }
+
+    /* FCS: 0xFF - sum (sin escapar) */
+    uint8_t fcs = (uint8_t)(0xFF - (sum & 0xFF));
+    if (fcs == CMUX_FLAG || fcs == CMUX_ESCAPE) {
+        out[pos++] = CMUX_ESCAPE;
+        out[pos++] = (uint8_t)(fcs ^ CMUX_ESCAPE_XOR);
+    } else {
+        out[pos++] = fcs;
+    }
+
+    out[pos++] = CMUX_FLAG;
+    return pos;
+}
+
+int sim7600_cmux_send(sim7600_t *modem, uint8_t channel,
+                      const uint8_t *data, size_t len)
+{
+    if (modem == NULL || data == NULL || modem->port->uart_write == NULL) {
+        return SIM7600_ERR_PARAM;
+    }
+
+    uint8_t frame[1100];
+    size_t flen = cmux_frame_info(channel, CMUX_UIH, data, len,
+                                  frame, sizeof(frame));
+    if (flen == 0) {
+        return SIM7600_ERR_OVERFLOW;
+    }
+
+    int rc = modem->port->uart_write(modem->port, frame, flen);
+    return rc < 0 ? SIM7600_ERR_IO : SIM7600_OK;
 }

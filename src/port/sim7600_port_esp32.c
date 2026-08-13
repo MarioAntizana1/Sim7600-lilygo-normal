@@ -91,8 +91,25 @@ static int port_uart_read(sim7600_port_t *p, uint8_t *data, size_t len,
     if (ctx == NULL) {
         return -1;
     }
+    /* Con timeout 0 (polling del pump): comprobar primero cuantos bytes hay
+     * para evitar que uart_read_bytes haga un spin interno con el buffer
+     * lleno (NMEA continuo a 10Hz) - esto colgaba el task watchdog. */
+    if (timeout_ms == 0) {
+        size_t available = 0;
+        if (uart_get_buffered_data_len(ctx->uart_num, &available) != ESP_OK) {
+            return 0;
+        }
+        if (available == 0) {
+            return 0;
+        }
+        if (available < len) {
+            len = available;
+        }
+        return uart_read_bytes(ctx->uart_num, data, (int)len,
+                               pdMS_TO_TICKS(1));
+    }
     int n = uart_read_bytes(ctx->uart_num, data, (int)len,
-                            timeout_ms > 0 ? pdMS_TO_TICKS(timeout_ms) : 0);
+                            pdMS_TO_TICKS(timeout_ms));
     return n;
 }
 
@@ -128,7 +145,13 @@ static uint64_t port_millis(sim7600_port_t *p)
 static void port_delay_ms(sim7600_port_t *p, uint32_t ms)
 {
     (void)p;
-    vTaskDelay(pdMS_TO_TICKS(ms));
+    /* Garantizar >= 1 tick: con tick de 100Hz (10ms), pdMS_TO_TICKS(5)
+     * redondea a 0 y vTaskDelay(0) no cede el CPU (colgaba el WDT). */
+    TickType_t ticks = pdMS_TO_TICKS(ms);
+    if (ticks == 0) {
+        ticks = 1;
+    }
+    vTaskDelay(ticks);
 }
 
 /* ----------------------------------------------------------------
