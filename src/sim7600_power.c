@@ -14,6 +14,15 @@
 #include "sim7600.h"
 #include "sim7600_priv.h"
 
+#define SIM7600_POWER_TAG "SIM7600_POWER"
+
+#if defined(ESP_PLATFORM)
+#include "esp_log.h"
+#define SIM7600_POWER_LOGI(tag, ...) ESP_LOGI(tag, __VA_ARGS__)
+#else
+#define SIM7600_POWER_LOGI(tag, ...) ((void)0)
+#endif
+
 int sim7600_power_on(sim7600_t *modem)
 {
     if (modem == NULL) {
@@ -41,11 +50,24 @@ int sim7600_power_on(sim7600_t *modem)
     /* 4. Wait for modem boot */
     p->delay_ms(p, SIM7600_START_WAIT_MS);
 
-    /* 5. Flush UART garbage and ping */
+    /* 5. Flush UART garbage and ping with retries: el modem puede tardar
+     * mas de 15s en arrancar (medido en bench: ~18s). Reintentar da
+     * margen sin penalizar el arranque normal. */
     if (p->uart_flush != NULL) {
         p->uart_flush(p);
     }
-    return sim7600_at_ping(modem, 3000);
+
+    for (int attempt = 0; attempt < 5; attempt++) {
+        int rc = sim7600_at_ping(modem, 5000);
+        if (rc == SIM7600_OK) {
+            return SIM7600_OK;
+        }
+        ESP_LOGI(SIM7600_POWER_TAG, "AT ping intento %d/5 fallo; reintentando en 5s...",
+                 attempt + 1);
+        p->delay_ms(p, 5000);
+    }
+
+    return SIM7600_ERR_TIMEOUT;
 }
 
 int sim7600_power_off(sim7600_t *modem)
