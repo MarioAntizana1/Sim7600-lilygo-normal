@@ -1,4 +1,4 @@
-/*
+﻿/*
  * sim7600_telemetry.c - Battery and temperature readings.
  *
  *   AT+CBC       battery voltage (mV)
@@ -17,7 +17,7 @@ int sim7600_telemetry_battery_mv(sim7600_t *modem)
 
     char resp[64];
     int rc = sim7600_at_query(modem, "AT+CBC", "+CBC:",
-                              resp, sizeof(resp), 2000);
+                              resp, sizeof(resp), 1000);
     if (rc != SIM7600_OK) {
         return 0;
     }
@@ -38,7 +38,7 @@ int sim7600_telemetry_temperature(sim7600_t *modem, float *temp_c)
 
     char resp[64];
     int rc = sim7600_at_query(modem, "AT+CPMUTEMP", "+CPMUTEMP:",
-                              resp, sizeof(resp), 2000);
+                              resp, sizeof(resp), 1000);
     if (rc != SIM7600_OK) {
         return rc;
     }

@@ -40,15 +40,10 @@ int sim7600_power_on(sim7600_t *modem)
     /* 2. Keep modem awake */
     p->gpio_write(p, SIM7600_GPIO_DTR, 0);
 
-    /* 3. Power cycle limpio: si el modem ya estaba encendido (p.ej. con
-     * modo CMUX residual de una sesion previa), un pulso de 500ms no lo
-     * apaga. Pulsar 3s garantiza el apagado; luego el pulso de arranque
-     * deja el modem en estado limpio y el switch GPS del M2 arranca solo. */
-    p->gpio_write(p, SIM7600_GPIO_PWRKEY, 1);
-    p->delay_ms(p, SIM7600_POWEROFF_PULSE_MS);   /* 3000ms: apaga si encendido */
+    /* 3. PWRKEY pulse (secuencia del diag que produjo NMEA en bench).
+     * Nota: el switch GPS del M2 arranca el motor al encender el modem. */
     p->gpio_write(p, SIM7600_GPIO_PWRKEY, 0);
-    p->delay_ms(p, 2000);                        /* esperar apagado completo */
-
+    p->delay_ms(p, 100);
     p->gpio_write(p, SIM7600_GPIO_PWRKEY, 1);
     p->delay_ms(p, SIM7600_PWRKEY_PULSE_MS);     /* 500ms: encender */
     p->gpio_write(p, SIM7600_GPIO_PWRKEY, 0);

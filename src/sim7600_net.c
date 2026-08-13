@@ -1,4 +1,4 @@
-/*
+﻿/*
  * sim7600_net.c - Network status: signal, registration, operator.
  *
  *   AT+CSQ      signal quality (0-31, 99 = unknown)
@@ -20,7 +20,7 @@ int sim7600_net_signal_dbm(sim7600_t *modem)
 
     char resp[64];
     int rc = sim7600_at_query(modem, "AT+CSQ", "+CSQ:",
-                              resp, sizeof(resp), 2000);
+                              resp, sizeof(resp), 1000);
     if (rc != SIM7600_OK) {
         return 0;
     }
@@ -45,7 +45,7 @@ sim7600_reg_t sim7600_net_reg_status(sim7600_t *modem)
 
     char resp[64];
     int rc = sim7600_at_query(modem, "AT+CREG?", "+CREG:",
-                              resp, sizeof(resp), 2000);
+                              resp, sizeof(resp), 1000);
     if (rc != SIM7600_OK) {
         return SIM7600_REG_UNKNOWN;
     }
@@ -67,7 +67,7 @@ int sim7600_net_operator(sim7600_t *modem, char *out, size_t out_size)
 
     char resp[128];
     int rc = sim7600_at_query(modem, "AT+COPS?", "+COPS:",
-                              resp, sizeof(resp), 3000);
+                              resp, sizeof(resp), 1000);
     if (rc != SIM7600_OK) {
         return rc;
     }
@@ -102,7 +102,7 @@ int sim7600_net_system_mode(sim7600_t *modem, char *out, size_t out_size)
 
     char resp[64];
     int rc = sim7600_at_query(modem, "AT+CNSMOD?", "+CNSMOD:",
-                              resp, sizeof(resp), 2000);
+                              resp, sizeof(resp), 1000);
     if (rc != SIM7600_OK) {
         snprintf(out, out_size, "UNKNOWN");
         return SIM7600_OK;

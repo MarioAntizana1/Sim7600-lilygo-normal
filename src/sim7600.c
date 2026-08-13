@@ -138,10 +138,13 @@ static void process_pending(sim7600_t *modem, const char *line)
         return;
     }
 
-    /* NMEA stream (10Hz) comparte el puerto AT con los comandos: las
-     * sentencias que llegan mientras se espera una respuesta NO deben
-     * corromper el buffer de respuesta ni matchear el token. */
+    /* El stream NMEA (10Hz) comparte el puerto AT con los comandos: las
+     * sentencias que llegan mientras se espera una respuesta se despachan
+     * al callback NMEA (no corrompen la respuesta ni se pierden). */
     if (line[0] == '$') {
+        if (modem->nmea_cb != NULL) {
+            modem->nmea_cb(modem, line, modem->nmea_user);
+        }
         return;
     }
 
