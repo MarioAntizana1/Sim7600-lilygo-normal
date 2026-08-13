@@ -157,27 +157,27 @@ int nmea_parse(const char *sentence, nmea_data_t *d)
         return -1;
     }
 
-    /* Identify sentence type: after 3-char talker ID (e.g. "GPGGA") */
-    const char *type = strchr(sentence, ',');
-    size_t type_len = type ? (size_t)(type - sentence) : strlen(sentence);
+    /* Formato: '$' + talker (2 chars, p.ej. GP/GL/GA/BD/GN) + tipo (3
+     * chars: GGA/RMC/GSV/GSA/VTG). El tipo empieza en sentence+3. */
+    const char *type = sentence + 3;
 
-    if (type_len >= 5 && strncmp(sentence + 2, "GGA", 3) == 0) {
+    if (strncmp(type, "GGA", 3) == 0) {
         parse_gga(sentence, d);
         return 0;
     }
-    if (type_len >= 5 && strncmp(sentence + 2, "RMC", 3) == 0) {
+    if (strncmp(type, "RMC", 3) == 0) {
         parse_rmc(sentence, d);
         return 0;
     }
-    if (type_len >= 5 && strncmp(sentence + 2, "GSV", 3) == 0) {
+    if (strncmp(type, "GSV", 3) == 0) {
         parse_gsv(sentence, d);
         return 0;
     }
-    if (type_len >= 5 && strncmp(sentence + 2, "GSA", 3) == 0) {
+    if (strncmp(type, "GSA", 3) == 0) {
         parse_gsa(sentence, d);
         return 0;
     }
-    if (type_len >= 5 && strncmp(sentence + 2, "VTG", 3) == 0) {
+    if (strncmp(type, "VTG", 3) == 0) {
         parse_vtg(sentence, d);
         return 0;
     }
